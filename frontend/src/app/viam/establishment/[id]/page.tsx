@@ -258,34 +258,30 @@ export default function EstablishmentRequestDetail() {
 
         setCurrentStep(step);
 
-        const completed = [];
 
-        for (let i = 1; i < step; i++) {
-          completed.push(i);
-        }
-
-        setCompletedSteps(completed);
-
-        try {
-          const stepsRes =
-            await viamApi.getEstablishmentRequestSteps(parseInt(id));
-
-          setSteps(stepsRes.data.steps || []);
-        } catch (stepsErr) {
-          console.warn('Steps API error:', stepsErr);
-        }
-
-        try {
-          const savedData = localStorage.getItem(
-            `viam_step_data_${id}`
+        const stepsRes =
+          await viamApi.getEstablishmentRequestSteps(
+            parseInt(id)
           );
 
-          if (savedData) {
-            setStepData(JSON.parse(savedData));
-          }
-        } catch (e) {
-          console.warn('Error loading step data:', e);
-        }
+        const serverSteps = stepsRes.data.steps || [];
+
+        setSteps(serverSteps);
+
+        setCompletedSteps(
+          serverSteps
+            .filter(step => step.is_completed)
+            .map(step => step.number)
+        );
+
+        setStepData(
+          Object.fromEntries(
+            serverSteps.map(step => [
+              step.number,
+              step.data || {}
+            ])
+          )
+        );
       } catch (err: any) {
         console.error('Error:', err);
 
@@ -308,74 +304,91 @@ export default function EstablishmentRequestDetail() {
   /*                              STEP COMPLETE                               */
   /* ------------------------------------------------------------------------ */
 
-  const handleStepComplete = async (data: any) => {
+
+  const handleStepComplete = async (
+    data: Record<string, unknown>
+  ) => {
+    if (actionLoading) return;
+
     setActionLoading(true);
     setError(null);
 
     try {
-      const newStepData = {
-        ...stepData,
-        [currentStep]: data,
-      };
-
-      setStepData(newStepData);
-
-      localStorage.setItem(
-        `viam_step_data_${id}`,
-        JSON.stringify(newStepData)
-      );
-
-      if (currentStep === 12 && data.isFinal) {
-        await viamApi.completeEstablishment(parseInt(id));
-
-        alert('🎉 واحد IAM با موفقیت تأسیس شد!');
-
-        router.push('/dashboard');
-
-        return;
+      if (currentStep === 12) {
+        await viamApi.completeEstablishment(
+          parseInt(id),
+          data
+        );
+      } else {
+        await viamApi.advanceStep(
+          parseInt(id),
+          currentStep,
+          data
+        );
       }
 
-      await viamApi.advanceStep(parseInt(id));
+      const [requestRes, stepsRes] =
+        await Promise.all([
+          viamApi.getEstablishmentRequest(parseInt(id)),
+          viamApi.getEstablishmentRequestSteps(parseInt(id)),
+        ]);
 
-      const requestRes =
-        await viamApi.getEstablishmentRequest(parseInt(id));
+      const serverSteps = stepsRes.data.steps || [];
 
       setRequest(requestRes.data);
+      setCurrentStep(requestRes.data.current_step);
+      setSteps(serverSteps);
 
-      const newCurrentStep = requestRes.data.current_step || 1;
-
-      setCurrentStep(newCurrentStep);
-
-      const completed = [];
-
-      for (let i = 1; i < newCurrentStep; i++) {
-        completed.push(i);
-      }
-
-      setCompletedSteps(completed);
-
-      try {
-        const stepsRes =
-          await viamApi.getEstablishmentRequestSteps(parseInt(id));
-
-        setSteps(stepsRes.data.steps || []);
-      } catch (stepsErr) {
-        console.warn('Steps update error:', stepsErr);
-      }
-    } catch (err: any) {
-      setError(
-        err.response?.data?.error || 'خطا در پیشروی گام'
+      setCompletedSteps(
+        serverSteps
+          .filter(step => step.is_completed)
+          .map(step => step.number)
       );
+
+      setStepData(
+        Object.fromEntries(
+          serverSteps.map(step => [
+            step.number,
+            step.data || {}
+          ])
+        )
+      );
+
+    } catch (err: any) {
+      const response = err.response?.data;
+
+      const fields = response?.fields
+        ? Object.values(response.fields).join(" | ")
+        : "";
+
+      setError(
+        fields ||
+        response?.error ||
+        response?.detail ||
+        "خطا در تکمیل یا دریافت وضعیت مرحله؛ صفحه را مجدداً بارگذاری کنید."
+      );
+
     } finally {
       setActionLoading(false);
     }
   };
+
 
   /* ------------------------------------------------------------------------ */
   /*                            SUBMIT TO ADMIN                               */
   /* ------------------------------------------------------------------------ */
 
   const handleSubmitToAdmin = async () => {
+    if (actionLoading) return;
+
+    if (
+      request?.status !== 'draft' ||
+      completedSteps.length !== 12
+    ) {
+      setError('تمام مراحل استقرار باید تکمیل شوند.');
+      return;
+    }
+
     setActionLoading(true);
     setError(null);
 
@@ -808,12 +821,26 @@ export default function EstablishmentRequestDetail() {
     request.status === 'approved' ||
     request.status === 'active';
 
-  const canManage =
-    user?.role === 'super_admin' ||
-    user?.role === 'org_admin';
+  const canManage = user?.role === 'org_admin';
+
+  const verifiedCount = new Set(
+    completedSteps.filter(n => n >= 1 && n <= 12)
+  ).size;
+
+  const allStepsCompleted = verifiedCount === 12;
+
+  const requiresReconciliation =
+    Array.from(
+      { length: Math.max(0, currentStep - 1) },
+      (_, i) => i + 1
+    ).some(n => !completedSteps.includes(n)) ||
+    (
+      ['submitted', 'approved', 'active'].includes(request.status)
+      && !allStepsCompleted
+    );
 
   const progressPercent = Math.round(
-    ((currentStep - 1) / 12) * 100
+    (verifiedCount / 12) * 100
   );
 
   const StepComponent =
@@ -917,7 +944,7 @@ export default function EstablishmentRequestDetail() {
 
                   <p className="mt-1 text-sm font-black text-white">
                     {isCompleted
-                      ? 'فرآیند تکمیل شده'
+                      ? 'درخواست تأیید شده'
                       : STEP_NAMES[currentStep]}
                   </p>
                 </div>
@@ -996,7 +1023,7 @@ export default function EstablishmentRequestDetail() {
             <div className="flex items-end justify-between">
               <div>
                 <span className="text-4xl font-black tracking-tight text-slate-950">
-                  {toFa(isCompleted ? 100 : progressPercent)}
+                  {toFa(progressPercent)}
                 </span>
 
                 <span className="mr-1 text-sm font-bold text-slate-400">
@@ -1005,9 +1032,7 @@ export default function EstablishmentRequestDetail() {
               </div>
 
               <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-600">
-                {isCompleted
-                  ? '۱۲ از ۱۲'
-                  : `${toFa(currentStep)} از ۱۲`}
+                {`${toFa(verifiedCount)} از ۱۲`}
               </span>
             </div>
 
@@ -1020,9 +1045,7 @@ export default function EstablishmentRequestDetail() {
                 }`}
                 style={{
                   width: `${
-                    isCompleted
-                      ? 100
-                      : progressPercent
+                    progressPercent
                   }%`,
                 }}
               />
@@ -1035,7 +1058,7 @@ export default function EstablishmentRequestDetail() {
 
               {!isCompleted && (
                 <span className="font-bold text-emerald-700">
-                  {toFa(12 - currentStep + 1)} مرحله باقی‌مانده
+                  {toFa(12 - verifiedCount)} مرحله باقی‌مانده
                 </span>
               )}
             </div>
@@ -1072,12 +1095,13 @@ export default function EstablishmentRequestDetail() {
                   `گام ${toFa(num)}`;
 
                 const isDone =
-                  completedSteps.includes(num) ||
-                  num < currentStep;
+                  completedSteps.includes(num);
 
                 const isCurrent =
                   num === currentStep &&
-                  !isCompleted;
+                  request.status === 'draft' &&
+                  !isDone &&
+                  !requiresReconciliation;
 
                 return (
                   <div
@@ -1204,7 +1228,7 @@ export default function EstablishmentRequestDetail() {
 
             {/* Completed */}
 
-            {isCompleted && (
+            {isCompleted && allStepsCompleted && (
               <div className="overflow-hidden rounded-[28px] border border-emerald-200 bg-white shadow-sm">
                 <div className="bg-gradient-to-l from-emerald-600 to-emerald-500 p-7 text-white">
                   <div className="flex items-center gap-4">
@@ -1238,10 +1262,22 @@ export default function EstablishmentRequestDetail() {
               </div>
             )}
 
-            {/* Current step */}
+            {requiresReconciliation && (
+              <div className="mb-5 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-amber-900">
+                <h3 className="font-bold">
+                  نیازمند تطبیق اطلاعات استقرار
+                </h3>
+                <p className="mt-2 text-sm leading-7">
+                  سوابق برخی مراحل در ساختار جدید تأیید نشده‌اند.
+                  وضعیت قبلی درخواست حفظ شده است.
+                </p>
+              </div>
+            )}
 
-            {!isCompleted &&
-              !isSubmitted &&
+            {/* Current step */}
+            {request.status === 'draft' &&
+              !allStepsCompleted &&
+              !requiresReconciliation &&
               currentStep <= 12 && (
                 <div className="overflow-hidden rounded-[28px] border border-slate-200/80 bg-white shadow-[0_16px_50px_-32px_rgba(15,23,42,0.28)]">
                   {/* Workspace Header */}
@@ -1354,11 +1390,10 @@ export default function EstablishmentRequestDetail() {
                       )}
 
                     {canManage &&
-                      currentStep >= 12 &&
-                      request.status !==
-                        'submitted' && (
+                      currentStep === 12 &&
+                      request.status === 'draft' && (
                         <div>
-                          {StepComponent && (
+                          {StepComponent && !completedSteps.includes(12) && (
                             <div className="mb-8">
                               <StepComponent
                                 onComplete={
@@ -1391,7 +1426,8 @@ export default function EstablishmentRequestDetail() {
                                 handleSubmitToAdmin
                               }
                               disabled={
-                                actionLoading
+                                actionLoading ||
+                                completedSteps.length !== 12
                               }
                               className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-6 text-sm font-black text-white shadow-lg shadow-amber-500/15 transition hover:-translate-y-0.5 hover:bg-amber-600 disabled:pointer-events-none disabled:translate-y-0 disabled:opacity-50"
                             >

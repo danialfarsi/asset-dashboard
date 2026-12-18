@@ -49,12 +49,43 @@ export const viamApi = {
   getEstablishmentRequestSteps: (id: number) =>
     api.get<{ steps: VIAMStep[] }>(`/intangible/viam/establishment-requests/${id}/steps/`),
   
-  advanceStep: (id: number, data?: any) =>
-    api.post(`/intangible/viam/establishment-requests/${id}/advance_step/`, data || {}),
-  
-  completeEstablishment: (id: number) =>
-    api.post(`/intangible/viam/establishment-requests/${id}/complete/`),
-  
+
+
+  saveEstablishmentStep: (
+    id: number,
+    stepNumber: number,
+    payload: Record<string, unknown>
+  ) =>
+    api.post(
+      `/intangible/viam/establishment-requests/${id}/save_step/`,
+      { step_number: stepNumber, payload }
+    ),
+
+  getEstablishmentHistory: (id: number) =>
+    api.get(
+      `/intangible/viam/establishment-requests/${id}/history/`
+    ),
+
+  advanceStep: (
+    id: number,
+    stepNumber: number,
+    payload: Record<string, unknown> = {}
+  ) =>
+    api.post(
+      `/intangible/viam/establishment-requests/${id}/advance_step/`,
+      { step_number: stepNumber, payload }
+    ),
+
+
+  completeEstablishment: (
+    id: number,
+    payload: Record<string, unknown>
+  ) =>
+    api.post(
+      `/intangible/viam/establishment-requests/${id}/complete/`,
+      { step_number: 12, payload }
+    ),
+
   // ===== ارسال به super_admin =====
   submitToAdmin: (id: number) =>
     api.post(`/intangible/viam/establishment-requests/${id}/submit_to_admin/`),
@@ -64,8 +95,12 @@ export const viamApi = {
     api.post(`/intangible/viam/establishment-requests/${id}/admin_approve/`),
 
   // ===== رد توسط super_admin =====
-  adminReject: (id: number) =>
-    api.post(`/intangible/viam/establishment-requests/${id}/admin_reject/`),
+
+  adminReject: (id: number, reason: string) =>
+    api.post(
+      `/intangible/viam/establishment-requests/${id}/admin_reject/`,
+      { reason }
+    ),
 
   // ==================== Charters ====================
   getCharters: (params?: any) =>

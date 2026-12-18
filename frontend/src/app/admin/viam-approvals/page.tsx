@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuthStore } from '@/store/auth-store';
 import { viamApi } from '@/services/viam/api';
+import type { EstablishmentRequest } from '@/types/viam';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,26 +23,13 @@ import {
   Sparkles,
 } from 'lucide-react';
 
-interface VIAMRequest {
-  id: number;
-  title: string;
-  description: string;
-  justification: string;
-  status: string;
-  current_step: number;
-  created_by: number;
-  created_by_name?: string;
-  created_at: string;
-  organization?: number;
-  organization_name?: string;
-}
 
 export default function VIAMApprovalsPage() {
   const router = useRouter();
   const { user } = useAuthStore();
 
   const [loading, setLoading] = useState(true);
-  const [requests, setRequests] = useState<VIAMRequest[]>([]);
+  const [requests, setRequests] = useState<EstablishmentRequest[]>([]);
   const [actionLoading, setActionLoading] = useState<number | null>(null);
 
   const isSuperAdmin = user?.role === 'super_admin';
@@ -63,7 +51,7 @@ export default function VIAMApprovalsPage() {
       const allRequests = response.data.results || [];
 
       const pending = allRequests.filter(
-        (r: any) => r.status === 'submitted'
+        (r) => r.status === 'submitted'
       );
 
       setRequests(pending);
@@ -102,7 +90,11 @@ export default function VIAMApprovalsPage() {
     setActionLoading(id);
 
     try {
-      await viamApi.adminReject(id);
+      const reason = window.prompt('دلیل رد درخواست را وارد کنید:');
+
+      if (!reason?.trim()) return;
+
+      await viamApi.adminReject(id, reason.trim());
 
       setRequests((prev) => prev.filter((r) => r.id !== id));
 

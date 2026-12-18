@@ -1,0 +1,43 @@
+import { OpenAPIMCPServer } from '@ivotoby/openapi-mcp-server';
+import express from 'express';
+import cors from 'cors';
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+const OPENAPI_URL = process.env.OPENAPI_URL || 'http://localhost:8000/api/schema/';
+const API_BASE_URL = process.env.API_BASE_URL || 'http://localhost:8000/api';
+
+console.log(`📚 Loading OpenAPI from: ${OPENAPI_URL}`);
+
+const mcpServer = new OpenAPIMCPServer({
+  openapi_url: OPENAPI_URL,
+  api_base_url: API_BASE_URL,
+});
+
+app.post('/mcp', async (req, res) => {
+  const { method, params } = req.body;
+  const token = req.headers['authorization']?.replace('Bearer ', '');
+
+  try {
+    let result;
+    if (method === 'tools/list') {
+      result = await mcpServer.listTools();
+    } else if (method === 'tools/call') {
+      result = await mcpServer.callTool(params.name, params.arguments, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    } else {
+      return res.status(400).json({ error: 'متد ناشناخته' });
+    }
+    return res.json(result);
+  } catch (error) {
+    console.error('MCP error:', error);
+    return res.status(500).json({ error: error.message });
+  }
+});
+
+app.listen(8001, () => {
+  console.log('✅ OpenAPI-based MCP Server running on http://localhost:8001');
+});

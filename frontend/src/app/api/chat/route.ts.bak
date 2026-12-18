@@ -1,0 +1,62 @@
+import { createOpenAI } from '@ai-sdk/openai';
+import { streamText } from 'ai';
+import axios from 'axios';
+
+const ollama = createOpenAI({
+  baseURL: process.env.OLLAMA_URL || 'http://localhost:11434/v1',
+  apiKey: 'ollama',
+});
+
+export async function POST(req: Request) {
+  const { messages } = await req.json();
+  const token = req.headers.get('authorization')?.replace('Bearer ', '');
+
+  try {
+    // دریافت ابزارها از MCP Server
+    const toolsResponse = await axios.post(
+      process.env.MCP_SERVER_URL || 'http://localhost:8001/mcp',
+      { method: 'tools/list' },
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+
+    const mcpTools = toolsResponse.data.tools || [];
+
+    // تبدیل به فرمت AI SDK
+    const tools: any = {};
+    for (const tool of mcpTools) {
+      tools[tool.name] = {
+        description: tool.description,
+        parameters: tool.inputSchema,
+        execute: async (args: any) => {
+          const result = await axios.post(
+            process.env.MCP_SERVER_URL || 'http://localhost:8001/mcp',
+            { method: 'tools/call', params: { name: tool.name, arguments: args } },
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+          return result.data.content[0].text;
+        },
+      };
+    }
+
+    const result = streamText({
+      model: ollama(process.env.OLLAMA_MODEL || 'partai/dorna-llama3:8b-instruct-q4_0'),
+      messages,
+      tools,
+      maxSteps: 5,
+      system: 'تو یک دستیار هوشمند فارسی‌زبان برای مدیریت دارایی‌های نامشهود هستی. از ابزارهای موجود برای پاسخ به سوالات کاربر استفاده کن.',
+    });
+
+    return result.toUIMessageStreamResponse({
+    onError: (error) => {
+      console.error('🔥 Chat API Error:', error);
+      return error instanceof Error ? error.message : String(error);
+    },
+  });
+  } catch (error: any) {
+    console.error('Chat API error:', error);
+    return new Response(
+      JSON.stringify({ error: error.message || 'خطا در پردازش درخواست' }),
+      { status: 500, headers: { 'Content-Type': 'application/json' } }
+    );
+  }
+}

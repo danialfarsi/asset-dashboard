@@ -1,0 +1,41 @@
+import { createOpenAI } from '@ai-sdk/openai';
+import { streamText, convertToModelMessages } from 'ai';
+
+export const runtime = 'nodejs';
+
+const ollama = createOpenAI({
+  baseURL: 'http://localhost:11434/v1',
+  apiKey: 'ollama',
+});
+
+export async function POST(req: Request) {
+  const { messages } = await req.json();
+
+  const result = streamText({
+    model: ollama.chat(
+      'partai/dorna-llama3:8b-instruct-q4_0'
+    ),
+
+    messages: await convertToModelMessages(messages),
+
+    system: `
+      تو دستیار هوشمند پلتفرم متا هستی.
+      متا پلتفرم مدیریت، شناسایی، ارزش‌گذاری
+      و دوقلوی دیجیتال دارایی‌های نامشهود است.
+      به فارسی روان، دقیق و مختصر پاسخ بده.
+      اطلاعات ساختگی تولید نکن.
+      در حال حاضر به اطلاعات واقعی دارایی‌ها دسترسی نداری.
+    `,
+
+    temperature: 0.2,
+    maxOutputTokens: 128,
+    abortSignal: req.signal,
+  });
+
+  return result.toUIMessageStreamResponse({
+    onError: (error) => {
+      console.error('[Chat Error]', error);
+      return 'خطا در تولید پاسخ';
+    },
+  });
+}

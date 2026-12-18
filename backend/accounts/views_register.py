@@ -12,6 +12,65 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import User, Organization, Department
 
+from intangible_assets.viam_models import (
+    DepartmentManagerAssignment,
+    DepartmentManagerInvitation,
+)
+
+from intangible_assets.viam.services.department_invitation import (
+    DepartmentInvitationService,
+)
+
+from intangible_assets.viam.services.invitation_acceptance import (
+    InvitationAcceptanceService,
+)
+
+from intangible_assets.viam.services.establishment_validators import (
+    StepValidationError,
+)
+
+from intangible_assets.viam.services.establishment_workflow import (
+    WorkflowError,
+)
+
+
+def is_viam_invitation(token):
+    if not isinstance(token, str):
+        return False
+
+    if not 32 <= len(token) <= 128:
+        return False
+
+    return DepartmentManagerInvitation.objects.filter(
+        token_hash=DepartmentInvitationService.hash_token(token)
+    ).exists()
+
+
+def is_viam_managed_department(department):
+    return DepartmentManagerAssignment.objects.filter(
+        department=department
+    ).exists()
+
+
+def viam_invitation_error(error):
+    if isinstance(error, StepValidationError):
+        return Response(
+            {
+                "error": "اطلاعات ثبت‌نام معتبر نیست",
+                "fields": error.errors,
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+            headers={"Cache-Control": "no-store"},
+        )
+
+    return Response(
+        {"error": str(error)},
+        status=status.HTTP_404_NOT_FOUND,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+
 
 class RegisterOrganizationView(APIView):
     permission_classes = [AllowAny]
@@ -176,6 +235,17 @@ class GenerateInviteView(APIView):
         elif user.role != 'super_admin':
             return Response({"error": "دسترسی ندارید"}, status=status.HTTP_403_FORBIDDEN)
 
+        if is_viam_managed_department(department):
+            return Response(
+                {
+                    "error": (
+                        "دعوت این واحد باید از طریق "
+                        "فرآیند استقرار VIAM انجام شود"
+                    )
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+
         if department.invite_used:
             return Response({"error": "این دعوت قبلاً استفاده شده است"}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -198,12 +268,33 @@ class GenerateInviteView(APIView):
 
 class InviteInfoView(APIView):
     permission_classes = [AllowAny]
+    authentication_classes = []
 
     def get(self, request, token):
+        if is_viam_invitation(token):
+            try:
+                return Response(
+                    InvitationAcceptanceService.get_info(token),
+                    headers={"Cache-Control": "no-store"},
+                )
+            except (WorkflowError, StepValidationError) as error:
+                return viam_invitation_error(error)
+
         try:
             department = Department.objects.get(invite_token=token)
         except Department.DoesNotExist:
             return Response({"error": "دعوت نامعتبر است"}, status=status.HTTP_404_NOT_FOUND)
+
+        if is_viam_managed_department(department):
+            return Response(
+                {
+                    "error": (
+                        "دعوت این واحد باید از طریق "
+                        "فرآیند استقرار VIAM انجام شود"
+                    )
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
 
         if department.invite_used:
             return Response({"error": "این دعوت قبلاً استفاده شده است"}, status=status.HTTP_400_BAD_REQUEST)
@@ -219,10 +310,57 @@ class InviteInfoView(APIView):
 
 class RegisterUserWithInviteView(APIView):
     permission_classes = [AllowAny]
+    authentication_classes = []
 
     @transaction.atomic
     def post(self, request):
         data = request.data
+
+        if not isinstance(data, dict):
+            return Response(
+                {"error": "ساختار درخواست معتبر نیست"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        token = data.get("invite_token")
+
+        if not isinstance(token, str):
+            return Response(
+                {"error": "توکن دعوت معتبر نیست"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        token = token.strip()
+
+        if is_viam_invitation(token):
+            try:
+                user = InvitationAcceptanceService.accept(
+                    token,
+                    data,
+                )
+            except (WorkflowError, StepValidationError) as error:
+                return viam_invitation_error(error)
+
+            return Response(
+                {
+                    "success": True,
+                    "user": {
+                        "id": user.pk,
+                        "email": user.email,
+                        "username": user.username,
+                        "first_name": user.first_name,
+                        "last_name": user.last_name,
+                        "role": user.role,
+                        "organization_id": user.organization_id,
+                        "organization_name": user.organization.name,
+                        "department_id": user.department_id,
+                        "department_name": user.department.name,
+                    },
+                },
+                status=status.HTTP_201_CREATED,
+                headers={"Cache-Control": "no-store"},
+            )
+
         invite_token = data.get("invite_token", "").strip()
         email = data.get("email", "").strip().lower()
         username = data.get("username", "").strip()
@@ -234,9 +372,22 @@ class RegisterUserWithInviteView(APIView):
             return Response({"error": "توکن دعوت الزامی است"}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            department = Department.objects.get(invite_token=invite_token)
+            department = Department.objects.select_for_update().get(
+                invite_token=invite_token
+            )
         except Department.DoesNotExist:
             return Response({"error": "دعوت نامعتبر است"}, status=status.HTTP_404_NOT_FOUND)
+
+        if is_viam_managed_department(department):
+            return Response(
+                {
+                    "error": (
+                        "دعوت این واحد باید از طریق "
+                        "فرآیند استقرار VIAM انجام شود"
+                    )
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
 
         if department.invite_used:
             return Response({"error": "این دعوت قبلاً استفاده شده است"}, status=status.HTTP_400_BAD_REQUEST)

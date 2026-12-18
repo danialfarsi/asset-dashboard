@@ -339,7 +339,14 @@ export default function AdminViewRequest() {
             onClick={async () => {
               if (confirm('آیا مطمئن هستید که می‌خواهید این درخواست را رد کنید؟')) {
                 try {
-                  await viamApi.adminReject(parseInt(id));
+                  const reason = window.prompt('دلیل رد درخواست را وارد کنید:');
+
+                  if (!reason?.trim()) return;
+
+                  await viamApi.adminReject(
+                    parseInt(id),
+                    reason.trim()
+                  );
                   alert('✅ درخواست با موفقیت رد شد!');
                   router.push('/admin/viam-approvals');
                 } catch (err) {

@@ -1,11 +1,24 @@
 // VIAM Types
 
+export interface EstablishmentBusinessCase {
+  drivers: string[];
+  goals: string[];
+  maturity: string;
+  scope: string;
+}
+
 export interface EstablishmentRequest {
+  business_case?: EstablishmentBusinessCase | Record<string, never>;
   id: number;
   title: string;
   description: string;
   justification: string;
-  status: 'draft' | 'submitted' | 'approved' | 'rejected';
+  status: 'draft' | 'submitted' | 'approved' | 'rejected' | 'active';
+  current_step: number;
+  step_display?: string;
+  status_display?: string;
+  organization?: number | null;
+  organization_name?: string | null;
   created_by: number;
   created_by_name?: string;
   created_at: string;
@@ -110,4 +123,17 @@ export interface VIAMStep {
   is_completed: boolean;
   is_current: boolean;
   data: any;
+}
+
+
+// VIAM-01 — Establishment step 5
+export interface CharterStepData {
+  title: string;
+  version: string;
+  vision: string;
+  mission: string;
+  values: string[];
+  objectives: string[];
+  scope: string;
+  meeting_frequency: string;
 }

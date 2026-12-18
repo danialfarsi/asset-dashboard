@@ -1,0 +1,47 @@
+import { createOpenAI } from '@ai-sdk/openai';
+import { streamText, convertToModelMessages } from 'ai';
+
+const ollama = createOpenAI({
+  baseURL: process.env.OLLAMA_URL || 'http://localhost:11434/v1',
+  apiKey: 'ollama',
+});
+
+export async function POST(req: Request) {
+  try {
+    const { messages } = await req.json();
+
+    console.log('Incoming messages:', JSON.stringify(messages));
+
+    const modelMessages = await convertToModelMessages(messages);
+
+    const result = streamText({
+      model: ollama.chat(
+        process.env.OLLAMA_MODEL ||
+        'partai/dorna-llama3:8b-instruct-q4_0'
+      ),
+      messages: modelMessages,
+      system: 'تو یک دستیار هوشمند فارسی‌زبان برای مدیریت دارایی‌های نامشهود هستی.',
+    });
+
+    return result.toUIMessageStreamResponse({
+      onError: (error) => {
+        console.error('Chat Stream Error:', error);
+        return error instanceof Error
+          ? error.message
+          : String(error);
+      },
+    });
+
+  } catch (error) {
+    console.error('Chat API Error:', error);
+
+    return Response.json(
+      {
+        error: error instanceof Error
+          ? error.message
+          : String(error),
+      },
+      { status: 500 }
+    );
+  }
+}

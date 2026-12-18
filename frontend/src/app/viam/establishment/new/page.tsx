@@ -32,6 +32,25 @@ function NewEstablishmentRequestForm() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
+  const [businessCase, setBusinessCase] = useState({
+    drivers: [] as string[],
+    goals: [] as string[],
+    maturity: '',
+    scope: '',
+  });
+
+  const toggleOption = (
+    field: 'drivers' | 'goals',
+    value: string
+  ) => {
+    setBusinessCase(prev => ({
+      ...prev,
+      [field]: prev[field].includes(value)
+        ? prev[field].filter(item => item !== value)
+        : [...prev[field], value],
+    }));
+  };
+
   const [formData, setFormData] = useState({
     title: '',
     description: '',
@@ -49,6 +68,18 @@ function NewEstablishmentRequestForm() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (loading || success) return;
+
+    if (
+      !businessCase.drivers.length ||
+      !businessCase.goals.length ||
+      !businessCase.maturity ||
+      !businessCase.scope
+    ) {
+      toast.error('اطلاعات توجیه استقرار را تکمیل کنید');
+      return;
+    }
 
     // 🆕 اعتبارسنجی خودکار فارسی
     const formEl = e.currentTarget as HTMLFormElement;
@@ -80,7 +111,10 @@ function NewEstablishmentRequestForm() {
     setSuccess(false);
 
     try {
-      const response = await viamApi.createEstablishmentRequest(formData);
+      const response = await viamApi.createEstablishmentRequest({
+        ...formData,
+        business_case: businessCase,
+      });
 
       setSuccess(true);
 
@@ -88,7 +122,13 @@ function NewEstablishmentRequestForm() {
         router.push(`/viam/establishment/${response.data.id}`);
       }, 2000);
     } catch (err: any) {
-      setError(err.response?.data?.message || 'خطا در ثبت درخواست.');
+      setError(
+        err.response?.data?.detail ||
+        err.response?.data?.message ||
+        (err.response?.data
+          ? JSON.stringify(err.response.data)
+          : 'خطا در ثبت درخواست.')
+      );
     } finally {
       setLoading(false);
     }
@@ -147,7 +187,7 @@ function NewEstablishmentRequestForm() {
         ===================================================== */}
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <Link
-            href="/viam/dashboard"
+            href="/viam/establishment/list"
             className="
               group inline-flex h-11 items-center gap-2.5
               rounded-xl border border-slate-200 bg-white px-4
@@ -162,7 +202,7 @@ function NewEstablishmentRequestForm() {
             "
           >
             <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5" />
-            بازگشت به داشبورد
+            بازگشت به درخواست‌ها
           </Link>
 
           <div
@@ -279,13 +319,13 @@ function NewEstablishmentRequestForm() {
             </div>
 
             <span className="w-fit rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1.5 text-[11px] font-extrabold text-emerald-700">
-              ۸٪ تکمیل
+              ۰٪ تکمیل
             </span>
           </div>
 
           {/* progress bar */}
           <div className="mb-6 h-2 overflow-hidden rounded-full bg-slate-100">
-            <div className="h-full w-[8.33%] rounded-full bg-gradient-to-l from-emerald-600 to-teal-400 shadow-[0_0_12px_rgba(16,185,129,0.35)]" />
+            <div className="h-full w-0 rounded-full bg-gradient-to-l from-emerald-600 to-teal-400 shadow-[0_0_12px_rgba(16,185,129,0.35)]" />
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -413,6 +453,121 @@ function NewEstablishmentRequestForm() {
               />
             </FormField>
 
+
+            <div className="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-5">
+              <p className="text-xs font-bold text-emerald-700">
+                سازمان متقاضی
+              </p>
+              <p className="mt-2 text-base font-black text-slate-800">
+                {user?.organization_name || 'سازمان جاری'}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                سازمان درخواست از حساب کاربری تعیین می‌شود.
+              </p>
+            </div>
+
+            <FormField
+              label="ضرورت استقرار نظام IAM"
+              required
+              hint="مهم‌ترین نیازهای سازمان را انتخاب کنید."
+            >
+              <div className="grid gap-3 sm:grid-cols-2">
+                {[
+                  ['discovery', 'عدم شناسایی نظام‌مند دارایی‌ها'],
+                  ['valuation', 'عدم آگاهی از ارزش اقتصادی دارایی‌ها'],
+                  ['knowledge', 'ریسک از دست رفتن دانش سازمانی'],
+                  ['protection', 'ضعف حفاظت حقوقی و مالکیت فکری'],
+                  ['commercialization', 'ضعف بهره‌برداری اقتصادی'],
+                  ['strategy', 'الزامات راهبردی و مدیریتی'],
+                ].map(([value, label]) => (
+                  <label
+                    key={value}
+                    className={`flex cursor-pointer items-center gap-3 rounded-xl border p-4 text-sm transition ${
+                      businessCase.drivers.includes(value)
+                        ? 'border-emerald-500 bg-emerald-50'
+                        : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 accent-emerald-600"
+                      checked={businessCase.drivers.includes(value)}
+                      onChange={() => toggleOption('drivers', value)}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </FormField>
+
+            <FormField
+              label="اهداف مورد انتظار"
+              required
+              hint="خروجی‌های مورد انتظار از استقرار را مشخص کنید."
+            >
+              <div className="grid gap-3 sm:grid-cols-2">
+                {[
+                  ['registry', 'شناسایی و ثبت دارایی‌ها'],
+                  ['valuation', 'ارزش‌گذاری اقتصادی'],
+                  ['protection', 'حفاظت و مدیریت ریسک'],
+                  ['development', 'توسعه و تجاری‌سازی'],
+                  ['enterprise_value', 'ارتقای ارزش سازمان'],
+                ].map(([value, label]) => (
+                  <label
+                    key={value}
+                    className={`flex cursor-pointer items-center gap-3 rounded-xl border p-4 text-sm ${
+                      businessCase.goals.includes(value)
+                        ? 'border-emerald-500 bg-emerald-50'
+                        : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 accent-emerald-600"
+                      checked={businessCase.goals.includes(value)}
+                      onChange={() => toggleOption('goals', value)}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </FormField>
+
+            <div className="grid gap-6 sm:grid-cols-2">
+              <FormField label="وضعیت فعلی مدیریت دارایی‌ها" required>
+                <select
+                  aria-label="وضعیت فعلی مدیریت دارایی‌ها"
+                  value={businessCase.maturity}
+                  onChange={e => setBusinessCase(prev => ({
+                    ...prev, maturity: e.target.value
+                  }))}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm"
+                >
+                  <option value="">انتخاب کنید</option>
+                  <option value="none">فاقد نظام مدیریت مشخص</option>
+                  <option value="informal">فعالیت‌های پراکنده</option>
+                  <option value="partial">نظام نیمه‌ساختاریافته</option>
+                  <option value="formal">نظام موجود، نیازمند ارتقا</option>
+                </select>
+              </FormField>
+
+              <FormField label="دامنه اولیه استقرار" required>
+                <select
+                  aria-label="دامنه اولیه استقرار"
+                  value={businessCase.scope}
+                  onChange={e => setBusinessCase(prev => ({
+                    ...prev, scope: e.target.value
+                  }))}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm"
+                >
+                  <option value="">انتخاب کنید</option>
+                  <option value="enterprise">کل سازمان</option>
+                  <option value="departments">واحدهای منتخب</option>
+                  <option value="pilot">استقرار آزمایشی محدود</option>
+                </select>
+              </FormField>
+            </div>
+
             {/* =================================================
                 DESCRIPTION
             ================================================= */}
@@ -478,7 +633,7 @@ function NewEstablishmentRequestForm() {
           <div className="flex flex-col-reverse gap-3 border-t border-slate-100 bg-[#fafcfb] px-6 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-8">
 
             <Link
-              href="/viam/dashboard"
+              href="/viam/establishment/list"
               className="
                 inline-flex h-12 items-center justify-center
                 gap-2 rounded-xl border border-slate-200
@@ -493,7 +648,7 @@ function NewEstablishmentRequestForm() {
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || success}
               className="
                 group inline-flex h-12 min-w-[200px]
                 items-center justify-center gap-2.5
@@ -666,7 +821,7 @@ function FormField({
 export default function NewEstablishmentRequest() {
   return (
     <RoleGuard
-      allowedRoles={['super_admin', 'org_admin']}
+      allowedRoles={['org_admin']}
       redirectTo="/viam/dashboard"
     >
       <NewEstablishmentRequestForm />

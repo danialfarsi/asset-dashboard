@@ -31,6 +31,31 @@ class DepartmentSerializer(serializers.ModelSerializer):
         ]
 
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+
+        authorized = (
+            user is not None
+            and user.is_authenticated
+            and user.is_active
+            and (
+                user.role == "super_admin"
+                or (
+                    user.role == "org_admin"
+                    and user.organization_id == instance.organization_id
+                )
+            )
+        )
+
+        if not authorized:
+            data.pop("invite_token", None)
+            data.pop("invite_created_at", None)
+
+        return data
+
+
 class UserSerializer(serializers.ModelSerializer):
     organization_name = serializers.CharField(source='organization.name', read_only=True)
     department_name = serializers.CharField(source='department.name', read_only=True)

@@ -1,187 +1,306 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useParams } from 'next/navigation';
+import api from '@/lib/api';
 
-interface Step5CharterProps {
-  onComplete: (data: any) => void;
-  initialData?: any;
+type Article = {
+  number: number;
+  title: string;
+  content: string;
+};
+
+type Charter = {
+  title: string;
+  version: string;
+  engine_version: string;
+  generation_method: string;
+  vision: string;
+  mission: string;
+  meeting_frequency: string;
+  articles: Article[];
+};
+
+interface Props {
+  onComplete: (
+    data: Record<string, unknown>
+  ) => void | Promise<void>;
+  initialData?: Partial<Charter>;
 }
 
-export function Step5Charter({ onComplete, initialData }: Step5CharterProps) {
-  const [formData, setFormData] = useState({
-    title: initialData?.title || 'منشور IAM',
-    version: initialData?.version || '1.0',
-    vision: initialData?.vision || '',
-    mission: initialData?.mission || '',
-    values: initialData?.values || ['شفافیت', 'مسئولیت‌پذیری', 'نوآوری'],
-    objectives: initialData?.objectives || ['ایجاد رجیستری جامع', 'ارزش‌گذاری دقیق', 'حفاظت و امنیت'],
-    scope: initialData?.scope || '',
-    meeting_frequency: initialData?.meeting_frequency || 'ماهانه',
-  });
+export function Step5Charter({
+  onComplete,
+  initialData,
+}: Props) {
 
-  const [newValue, setNewValue] = useState('');
-  const [newObjective, setNewObjective] = useState('');
+  const params = useParams();
+  const id = Number(params.id);
 
-  const addValue = () => {
-    if (newValue.trim()) {
-      setFormData({ ...formData, values: [...formData.values, newValue.trim()] });
-      setNewValue('');
+  const [charter, setCharter] = useState<Charter | null>(null);
+  const [vision, setVision] = useState(initialData?.vision || '');
+  const [mission, setMission] = useState(initialData?.mission || '');
+
+  const [frequency, setFrequency] = useState(
+    initialData?.meeting_frequency || 'ماهانه'
+  );
+
+  const [accepted, setAccepted] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function generate() {
+      setLoading(true);
+      setError('');
+
+      try {
+        const response = await api.get<Charter>(
+          `/intangible/viam/establishment-requests/${id}/charter_draft/`
+        );
+
+        if (cancelled) return;
+
+        setCharter(response.data);
+
+        setVision(prev => prev || response.data.vision);
+        setMission(prev => prev || response.data.mission);
+
+      } catch {
+        if (!cancelled) {
+          setError(
+            'تولید منشور ناموفق بود. اطلاعات مراحل قبلی را بررسی کنید.'
+          );
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
     }
-  };
 
-  const removeValue = (index: number) => {
-    setFormData({ ...formData, values: formData.values.filter((_, i) => i !== index) });
-  };
+    generate();
 
-  const addObjective = () => {
-    if (newObjective.trim()) {
-      setFormData({ ...formData, objectives: [...formData.objectives, newObjective.trim()] });
-      setNewObjective('');
+    return () => {
+      cancelled = true;
+    };
+  }, [id, retry]);
+
+  const valid =
+    !!charter &&
+    !!vision.trim() &&
+    !!mission.trim() &&
+    accepted;
+
+  async function submit() {
+    if (!valid || submitting) return;
+
+    setSubmitting(true);
+    setError('');
+
+    try {
+      await onComplete({
+        vision: vision.trim(),
+        mission: mission.trim(),
+        meeting_frequency: frequency,
+        accepted: true,
+        completed: true,
+      });
+    } catch {
+      setError('ثبت منشور ناموفق بود.');
+    } finally {
+      setSubmitting(false);
     }
-  };
-
-  const removeObjective = (index: number) => {
-    setFormData({ ...formData, objectives: formData.objectives.filter((_, i) => i !== index) });
-  };
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
-  };
-
-  const handleSubmit = () => {
-    if (!formData.vision.trim()) {
-      alert('لطفاً چشم‌انداز را وارد کنید');
-      return;
-    }
-    if (!formData.mission.trim()) {
-      alert('لطفاً رسالت را وارد کنید');
-      return;
-    }
-    onComplete({ ...formData, completed: true });
-  };
+  }
 
   return (
-    <div className="space-y-4">
-      <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-        <p className="text-sm text-blue-700">
-          📌 <strong>گام ۵:</strong> منشور IAM را تدوین کنید. این سند، اساسنامه و چارچوب کاری واحد IAM را مشخص می‌کند.
+    <div dir="rtl" className="space-y-6">
+
+      <header className="rounded-2xl bg-emerald-900 p-6 text-white">
+        <p className="text-xs tracking-wider text-emerald-200">
+          VIAM ADAPTIVE CHARTER ENGINE
         </p>
-      </div>
 
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">عنوان منشور</label>
-        <input
-          type="text"
-          name="title"
-          value={formData.title}
-          onChange={handleChange}
-          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-        />
-      </div>
+        <h3 className="mt-2 text-xl font-black">
+          تدوین منشور اختصاصی سازمان
+        </h3>
 
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">چشم‌انداز <span className="text-red-500">*</span></label>
-        <textarea
-          name="vision"
-          value={formData.vision}
-          onChange={handleChange}
-          rows={2}
-          placeholder="چشم‌انداز سازمان در مدیریت دارایی‌های نامشهود..."
-          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none resize-y"
-        />
-      </div>
+        <p className="mt-3 text-sm leading-7 text-emerald-100">
+          منشور براساس اهداف تأسیس، اختیارات حامی اجرایی،
+          مدل حکمرانی و جایگاه سازمانی تولید می‌شود.
+        </p>
+      </header>
 
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">رسالت <span className="text-red-500">*</span></label>
-        <textarea
-          name="mission"
-          value={formData.mission}
-          onChange={handleChange}
-          rows={2}
-          placeholder="رسالت واحد IAM در سازمان..."
-          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none resize-y"
-        />
-      </div>
-
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">ارزش‌ها</label>
-        <div className="flex gap-2 mb-2">
-          <input
-            type="text"
-            value={newValue}
-            onChange={(e) => setNewValue(e.target.value)}
-            placeholder="افزودن ارزش جدید..."
-            className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-            onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addValue())}
-          />
-          <button type="button" onClick={addValue} className="bg-blue-600 text-white px-4 py-2 rounded-lg">+</button>
+      {loading && (
+        <div className="rounded-xl border p-6 text-sm">
+          در حال تولید منشور اختصاصی سازمان...
         </div>
-        <div className="flex flex-wrap gap-2">
-          {formData.values.map((value, index) => (
-            <span key={index} className="bg-blue-50 border border-blue-200 text-blue-700 px-3 py-1 rounded-full text-sm flex items-center gap-2">
-              {value}
-              <button type="button" onClick={() => removeValue(index)} className="text-blue-500 hover:text-red-500">×</button>
-            </span>
-          ))}
-        </div>
-      </div>
+      )}
 
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">اهداف</label>
-        <div className="flex gap-2 mb-2">
-          <input
-            type="text"
-            value={newObjective}
-            onChange={(e) => setNewObjective(e.target.value)}
-            placeholder="افزودن هدف جدید..."
-            className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-            onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addObjective())}
-          />
-          <button type="button" onClick={addObjective} className="bg-blue-600 text-white px-4 py-2 rounded-lg">+</button>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {formData.objectives.map((objective, index) => (
-            <span key={index} className="bg-green-50 border border-green-200 text-green-700 px-3 py-1 rounded-full text-sm flex items-center gap-2">
-              {objective}
-              <button type="button" onClick={() => removeObjective(index)} className="text-green-500 hover:text-red-500">×</button>
-            </span>
-          ))}
-        </div>
-      </div>
-
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">حوزه فعالیت</label>
-        <textarea
-          name="scope"
-          value={formData.scope}
-          onChange={handleChange}
-          rows={2}
-          placeholder="حوزه فعالیت واحد IAM..."
-          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none resize-y"
-        />
-      </div>
-
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">دوره تشکیل جلسات</label>
-        <select
-          name="meeting_frequency"
-          value={formData.meeting_frequency}
-          onChange={handleChange}
-          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+      {charter && (
+        <fieldset
+          disabled={loading || submitting}
+          className="space-y-5"
         >
-          <option value="هفتگی">هفتگی</option>
-          <option value="ماهانه">ماهانه</option>
-          <option value="فصلی">فصلی</option>
-          <option value="سالانه">سالانه</option>
-        </select>
-      </div>
 
-      <button
-        onClick={handleSubmit}
-        className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 px-4 rounded-lg transition"
-      >
-        تأیید و ادامه
-      </button>
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+            <p className="font-bold text-emerald-900">
+              پیش‌نویس اختصاصی منشور تولید شد
+            </p>
+
+            <p className="mt-2 text-xs leading-6 text-emerald-800">
+              تولیدشده با موتور قواعد متا و اطلاعات
+              ثبت‌شده چهار مرحله قبلی.
+            </p>
+          </div>
+
+          <article className="rounded-2xl border border-slate-200 bg-white p-5 md:p-8">
+
+            <header className="border-b pb-6 text-center">
+              <p className="text-xs tracking-widest text-slate-400">
+                VIAM CHARTER
+              </p>
+
+              <h2 className="mt-4 text-xl font-black leading-9">
+                {charter.title}
+              </h2>
+
+              <p className="mt-3 text-xs text-slate-500">
+                نسخه {charter.version} | پیش‌نویس استقرار
+              </p>
+            </header>
+
+            {charter.articles.map(article => (
+              <section
+                key={article.number}
+                className="space-y-3 border-b border-slate-100 py-6"
+              >
+
+                <div className="flex items-center justify-between gap-3">
+                  <h4 className="font-bold text-slate-800">
+                    ماده {article.number.toLocaleString('fa-IR')}
+                    {' — '}{article.title}
+                  </h4>
+
+                  <span className="text-xs text-slate-400">
+                    {[2, 3].includes(article.number)
+                      ? 'قابل ویرایش'
+                      : 'تولید سیستمی'}
+                  </span>
+                </div>
+
+                {article.number === 2 ? (
+                  <textarea
+                    value={vision}
+                    maxLength={4000}
+                    rows={5}
+                    onChange={e => {
+                      setVision(e.target.value);
+                      setAccepted(false);
+                    }}
+                    className="w-full rounded-xl border border-slate-200 p-4 text-sm leading-8"
+                  />
+                ) : article.number === 3 ? (
+                  <textarea
+                    value={mission}
+                    maxLength={4000}
+                    rows={5}
+                    onChange={e => {
+                      setMission(e.target.value);
+                      setAccepted(false);
+                    }}
+                    className="w-full rounded-xl border border-slate-200 p-4 text-sm leading-8"
+                  />
+                ) : (
+                  <p className="text-sm leading-8 text-slate-700">
+                    {article.content}
+                  </p>
+                )}
+
+              </section>
+            ))}
+
+            <section className="space-y-3 pt-6">
+              <label className="block text-sm font-bold">
+                دوره پیشنهادی جلسات کمیته
+              </label>
+
+              <select
+                value={frequency}
+                onChange={e => {
+                  setFrequency(e.target.value);
+                  setAccepted(false);
+                }}
+                className="w-full rounded-xl border p-3"
+              >
+                <option>ماهانه</option>
+                <option>فصلی</option>
+                <option>شش‌ماهه</option>
+              </select>
+
+              <p className="text-xs text-slate-500">
+                تشکیل و تعیین اعضای کمیته در مرحله ششم انجام می‌شود.
+              </p>
+            </section>
+
+          </article>
+
+          <label className="flex items-start gap-3 rounded-xl border border-slate-200 p-5">
+
+            <input
+              type="checkbox"
+              checked={accepted}
+              onChange={e => setAccepted(e.target.checked)}
+              className="mt-1 accent-emerald-600"
+            />
+
+            <span className="text-sm leading-7">
+              پیش‌نویس منشور را مطالعه کرده‌ام و
+              محتوای آن را برای ادامه فرآیند استقرار تأیید می‌کنم.
+            </span>
+
+          </label>
+
+          <button
+            type="button"
+            disabled={!valid || submitting}
+            onClick={submit}
+            className="w-full rounded-xl bg-emerald-700 p-4 font-bold text-white disabled:opacity-40"
+          >
+            {submitting
+              ? 'در حال ثبت منشور...'
+              : 'تأیید منشور و ادامه فرآیند استقرار'}
+          </button>
+
+          <p className="text-xs text-slate-400">
+            Charter Engine v{charter.engine_version}
+            {' · '}Rule-Based Generation
+          </p>
+
+        </fieldset>
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-xl bg-red-50 p-4 text-sm text-red-700"
+        >
+          {error}
+
+          {!charter && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => setRetry(i => i + 1)}
+              className="mr-3 underline"
+            >
+              تلاش مجدد
+            </button>
+          )}
+        </div>
+      )}
+
     </div>
   );
 }

@@ -7,7 +7,15 @@ export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const accessToken = request.cookies.get("access_token")?.value;
 
-  const isPublic = PUBLIC_ROUTES.some((route) => pathname.startsWith(route));
+  const isInviteRoute = pathname.startsWith("/invite/");
+
+  if (isInviteRoute) {
+    return NextResponse.next();
+  }
+
+  const isPublic = PUBLIC_ROUTES.some(
+    (route) => pathname === route || pathname.startsWith(`${route}/`)
+  );
 
   if (!accessToken && !isPublic) {
     const loginUrl = new URL("/login", request.url);

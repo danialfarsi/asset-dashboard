@@ -70,84 +70,50 @@ class DepartmentViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def my(self, request):
-        """لیست واحدهای سازمان کاربر با اطلاعات مدیر"""
         from .models import User
-        user = request.user
-        
-        if not user.organization:
-            return Response({'departments': [], 'count': 0})
-        
-        depts = Department.objects.filter(
-            organization=user.organization
-        ).order_by('id')
-        
-        result = []
-        for dept in depts:
-            manager = User.objects.filter(
-                department=dept,
-                role='org_user'
-            ).first()
-            
-            result.append({
-                'id': dept.id,
-                'name': dept.name,
-                'code': dept.code,
-                'status': dept.status,
-                'status_display': dept.get_status_display(),
-                'invite_token': dept.invite_token,
-                'invite_used': dept.invite_used,
-                'invite_created_at': dept.invite_created_at,
-                'manager': {
-                    'id': manager.id,
-                    'name': f"{manager.first_name} {manager.last_name}".strip() or manager.username,
-                    'email': manager.email,
-                    'username': manager.username,
-                } if manager else None,
-            })
-        
-        return Response({
-            'departments': result,
-            'count': len(result),
-        })
 
-    @action(detail=False, methods=['get'])
-    def my(self, request):
-        """لیست واحدهای سازمان کاربر با اطلاعات مدیر"""
-        from .models import User
         user = request.user
-        
-        if not user.organization:
+
+        if not user.is_active or not user.organization_id:
             return Response({'departments': [], 'count': 0})
-        
-        depts = Department.objects.filter(
-            organization=user.organization
+
+        depts = self.get_queryset().filter(
+            organization_id=user.organization_id
         ).order_by('id')
-        
+
+        can_manage = user.role in ['org_admin', 'super_admin']
+
         result = []
+
         for dept in depts:
-            # مدیر این واحد (اگه ثبت‌نام کرده)
             manager = User.objects.filter(
                 department=dept,
-                role='org_user'
-            ).first()
-            
-            result.append({
+                organization_id=dept.organization_id,
+                role='org_user',
+                is_active=True,
+            ).order_by('id').first()
+
+            item = {
                 'id': dept.id,
                 'name': dept.name,
                 'code': dept.code,
                 'status': dept.status,
                 'status_display': dept.get_status_display(),
-                'invite_token': dept.invite_token,
                 'invite_used': dept.invite_used,
-                'invite_created_at': dept.invite_created_at,
                 'manager': {
                     'id': manager.id,
-                    'name': f"{manager.first_name} {manager.last_name}".strip() or manager.username,
+                    'name': manager.get_full_name() or manager.username,
                     'email': manager.email,
                     'username': manager.username,
                 } if manager else None,
-            })
-        
+            }
+
+            if can_manage:
+                item['invite_token'] = dept.invite_token
+                item['invite_created_at'] = dept.invite_created_at
+
+            result.append(item)
+
         return Response({
             'departments': result,
             'count': len(result),
